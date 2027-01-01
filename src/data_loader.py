@@ -11,21 +11,22 @@ RAW_PICKLE = DATA_DIR / "raw_combined.pkl"     # Fast cache of the combined tabl
 
 
 def load_raw(use_cache: bool = True) -> pd.DataFrame:
-    """Return both yearly sheets combined into one DataFrame."""
-    # Reading the pickle takes seconds; reading the Excel file takes about a minute
+    """Return both yearly sheets combined into one DataFrame.
+
+    StockCode is forced to text in every row. Excel stores purely numeric
+    codes (like 21088) as integers and mixed codes (like 85123A) as text,
+    so without this, comparisons such as StockCode == "21088" miss rows.
+    """
     if use_cache and RAW_PICKLE.exists():
-        return pd.read_pickle(RAW_PICKLE)
+        df = pd.read_pickle(RAW_PICKLE)
+    else:
+        xl = pd.ExcelFile(RAW_XLSX)
+        df = pd.concat(
+            [pd.read_excel(xl, sheet_name=s) for s in xl.sheet_names],
+            ignore_index=True,
+        )
+        df.to_pickle(RAW_PICKLE)
 
-    # Open the Excel file once so both sheets can be read from it
-    xl = pd.ExcelFile(RAW_XLSX)
-
-    # Read each sheet into its own DataFrame, then stack them into one table.
-    # ignore_index=True renumbers the rows 0..N so the index is continuous.
-    df = pd.concat(
-        [pd.read_excel(xl, sheet_name=s) for s in xl.sheet_names],
-        ignore_index=True,
-    )
-
-    # Save the combined table so future runs skip the slow Excel read
-    df.to_pickle(RAW_PICKLE)
+    # Convert every code to text and remove stray spaces (e.g. " Bank Charges")
+    df["StockCode"] = df["StockCode"].astype(str).str.strip()
     return df
